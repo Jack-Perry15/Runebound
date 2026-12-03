@@ -12,9 +12,11 @@ public class SunkenCaverns extends Level {
 
 	public static Queue<Enemy> setEs() {
 		Queue<Enemy> enemies = new LinkedList<Enemy>();
-		enemies.add(new GlowcapCrawler());
-		enemies.add(new DrownedAngler());
-		enemies.add(new BonewaterCrab());
+		for (int i = 0; i < 5; i++) {
+			enemies.add(new GlowcapCrawler());
+			enemies.add(new DrownedAngler());
+			enemies.add(new BonewaterCrab());
+		}
 		return enemies;
 	}
 

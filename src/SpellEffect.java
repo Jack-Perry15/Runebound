@@ -66,4 +66,12 @@ public class SpellEffect {
 		return (int) y;
 	}
 
+	public int getEndX() {
+		return (int) (x + moveX * travelTime);
+	}
+
+	public int getEndY() {
+		return (int) (y + moveY * travelTime);
+	}
+
 }

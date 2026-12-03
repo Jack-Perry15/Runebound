@@ -12,9 +12,11 @@ public class EmberMarsh extends Level {
 
 	public static Queue<Enemy> setEs() {
 		Queue<Enemy> enemies = new LinkedList<Enemy>();
-		enemies.add(new CinderGnat());
-		enemies.add(new MagmaToad());
-		enemies.add(new CharredStalker());
+		for (int i = 0; i < 5; i++) {
+			enemies.add(new CinderGnat());
+			enemies.add(new MagmaToad());
+			enemies.add(new CharredStalker());
+		}
 		return enemies;
 	}
 

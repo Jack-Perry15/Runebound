@@ -2,8 +2,10 @@ import java.awt.*;
 import java.awt.event.*;
 import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.FileWriter;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Scanner;
 import javax.imageio.ImageIO;
 import javax.swing.*;
 
@@ -133,9 +135,9 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 	private static final int enemyRightColumn = 1;
 	private static final int enemyLeftColumn = 9;
 	private static final int enemyFadeTime = 80;
-	private static final int enemyAttackTime = 60;
-	private static final int enemyHitTime = 40;
-	private static final int enemyRecoverTime = 20;
+	private static final int enemyAttackTime = 100;
+	private static final int enemyHitTime = 55;
+	private static final int enemyRecoverTime = 25;
 	private static final int enemyCooldownTime = 300;
 	private static final int enemyAttackColumn = 4;
 	private static final int enemyUpRightColumn = 17;
@@ -151,15 +153,29 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		"Glowcap Crawler", "Drowned Angler", "Bonewater Crab",
 		"Thorn Beetle", "Vine Snapper", "Dusk Moth"
 	};
-	private Enemy enemy;
-	private int enemyType = 0;
-	private int enemyStep = 0;
-	private int enemyStepTimer = 0;
-	private int enemyAttackTimer = 0;
-	private int enemyCooldown = 0;
-	private boolean enemyAttackUp = false;
+	private ArrayList<Enemy> enemies = new ArrayList<Enemy>();
+	private static final double enemyWalkSpeed = 0.75;
+	private static final double enemyFlySpeed = 0.6;
+	private static final int enemyNoticeRange = 260;
+	private static final int enemyStopDistance = 28;
+	private static final int maxEnemies = 4;
+	private int spawnTimer = 0;
+	private Rectangle[][] spellArea;
+	private int respawnX = 0;
+	private int respawnY = 0;
 
 	private ArrayList<Level> levels = new ArrayList<Level>();
+
+	private File saveFile = new File("save.txt");
+	private boolean hasSave = false;
+	private int savedCharacter = 0;
+	private String savedLevel = "";
+	private int savedX = 0;
+	private int savedY = 0;
+	private int savedHp = 0;
+	private int enemiesBeaten = 0;
+	private int[] savedEnemiesLeft = new int[4];
+	private ArrayList<String> savedRunes = new ArrayList<String>();
 
 
 	public Game() {
@@ -206,6 +222,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 
 	private void loadSpellSprites() {
 		spellFrames = new BufferedImage[4][book.getSpellCount()][3];
+		spellArea = new Rectangle[4][book.getSpellCount()];
 		loadSpellGrid(aimDown, "spellGridDown.png");
 		loadSpellGrid(aimUp, "spellGridUp.png");
 		loadSpellGrid(aimLeft, "spellGridLeft.png");
@@ -227,7 +244,35 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 				int sy = spriteMargin + row * (frameSize + spritePadding);
 				spellFrames[direction][row][col] = sheet.getSubimage(sx, sy, frameSize, frameSize);
 			}
+			spellArea[direction][row] = findArt(spellFrames[direction][row][1]);
 		}
+	}
+
+	private Rectangle findArt(BufferedImage picture) {
+		int left = frameSize;
+		int right = -1;
+		int top = frameSize;
+		int bottom = -1;
+		for (int y = 0; y < frameSize; y++) {
+			for (int x = 0; x < frameSize; x++) {
+				Color c = new Color(picture.getRGB(x, y), true);
+				if (c.getAlpha() > 100) {
+					if (x < left) {
+						left = x;
+					}
+					if (x > right) {
+						right = x;
+					}
+					if (y < top) {
+						top = y;
+					}
+					if (y > bottom) {
+						bottom = y;
+					}
+				}
+			}
+		}
+		return new Rectangle(left, top, right - left + 1, bottom - top + 1);
 	}
 
 	private void loadRuneSprites() {
@@ -713,21 +758,29 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 	}
 
 	private void startExploring() {
+		if (hero != null) {
+			saveProgress();
+			clearEnemies();
+		}
 		explorerRow = selectedIndex;
 		hero = makeHero(selectedIndex);
 		walkSpeed = 0.8 + hero.getSpeed() / 200.0;
 
 		level = levels.get(0);
 		Background bg = level.getBackground();
-		enemy = null;
 		fadeOutTimer = 0;
-		placePlayer(bg.getStartX(), bg.getStartY());
 
 		worldRunes.clear();
 		addWorldRune("Lightning Rune", "Lightning", 8, bg.getStartX() - 100, bg.getStartY());
 		addWorldRune("Ice Rune", "Ice", 9, bg.getStartX() - 75, bg.getStartY());
 		addWorldRune("Venom Rune", "Venom", 10, bg.getStartX() - 50, bg.getStartY());
 		addWorldRune("Shadow Rune", "Shadow", 11, bg.getStartX() - 25, bg.getStartY());
+
+		if (hasSave) {
+			loadSave();
+		} else {
+			placePlayer(bg.getStartX(), bg.getStartY());
+		}
 
 		synchronized (effects) {
 			effects.clear();
@@ -745,15 +798,146 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		currentScreen = exploreScreen;
 	}
 
+	public void createFile() {
+		try {
+			if (saveFile.createNewFile()) {
+				System.out.println("Save file created successfully");
+			} else {
+				System.out.println("Save file already exists");
+			}
+		} catch (IOException e) {
+			e.printStackTrace();
+		}
+	}
+
+	public void readFile() {
+		try {
+			Scanner in = new Scanner(saveFile);
+			ArrayList<String> lines = new ArrayList<String>();
+			while (in.hasNextLine()) {
+				lines.add(in.nextLine());
+			}
+			in.close();
+
+			if (lines.size() < 10) {
+				return;
+			}
+			savedCharacter = Integer.parseInt(lines.get(0));
+			savedLevel = lines.get(1);
+			savedX = Integer.parseInt(lines.get(2));
+			savedY = Integer.parseInt(lines.get(3));
+			savedHp = Integer.parseInt(lines.get(4));
+			enemiesBeaten = Integer.parseInt(lines.get(5));
+			for (int i = 0; i < 4; i++) {
+				savedEnemiesLeft[i] = Integer.parseInt(lines.get(6 + i));
+			}
+			for (int i = 10; i < lines.size(); i++) {
+				savedRunes.add(lines.get(i));
+			}
+			hasSave = true;
+			selectedIndex = savedCharacter;
+		} catch (IOException e) {
+			e.printStackTrace();
+		}
+	}
+
+	public void writeToFile() {
+		if (hero != null) {
+			saveProgress();
+		}
+		if (!hasSave) {
+			return;
+		}
+		try {
+			FileWriter writer = new FileWriter(saveFile);
+			writer.write(savedCharacter + "\n");
+			writer.write(savedLevel + "\n");
+			writer.write(savedX + "\n");
+			writer.write(savedY + "\n");
+			writer.write(savedHp + "\n");
+			writer.write(enemiesBeaten + "\n");
+			for (int i = 0; i < 4; i++) {
+				writer.write(savedEnemiesLeft[i] + "\n");
+			}
+			for (int i = 0; i < savedRunes.size(); i++) {
+				writer.write(savedRunes.get(i) + "\n");
+			}
+			writer.close();
+			System.out.println("Wrote to the save file");
+		} catch (IOException e) {
+			e.printStackTrace();
+		}
+	}
+
+	private void saveProgress() {
+		hasSave = true;
+		savedCharacter = explorerRow;
+		savedLevel = level.getBackground().getName();
+		savedX = (int) (playerX + hitWidth / 2.0);
+		savedY = (int) (playerY + hitHeight);
+		savedHp = hero.getHp();
+		if (!hero.isAlive()) {
+			savedX = respawnX;
+			savedY = respawnY;
+			savedHp = hero.getMaxHp();
+		}
+
+		for (int i = 0; i < levels.size(); i++) {
+			savedEnemiesLeft[i] = levels.get(i).getEnemies().size();
+			if (levels.get(i) == level) {
+				for (int j = 0; j < enemies.size(); j++) {
+					if (enemies.get(j).isAlive()) {
+						savedEnemiesLeft[i]++;
+					}
+				}
+			}
+		}
+
+		savedRunes.clear();
+		for (int i = 5; i < hero.getRuneRing().size(); i++) {
+			savedRunes.add(hero.getRuneRing().get(i).getName());
+		}
+	}
+
+	private void loadSave() {
+		for (int i = 0; i < levels.size(); i++) {
+			while (levels.get(i).getEnemies().size() > savedEnemiesLeft[i]) {
+				levels.get(i).getEnemies().poll();
+			}
+			if (levels.get(i).getBackground().getName().equals(savedLevel)) {
+				level = levels.get(i);
+			}
+		}
+
+		for (int i = 0; i < savedRunes.size(); i++) {
+			for (int j = worldRunes.size() - 1; j >= 0; j--) {
+				if (worldRunes.get(j).getName().equals(savedRunes.get(i))) {
+					hero.addRune(worldRunes.get(j));
+					worldRunes.remove(j);
+				}
+			}
+		}
+		if (level != levels.get(0)) {
+			worldRunes.clear();
+		}
+
+		if (savedHp < hero.getMaxHp()) {
+			hero.takeDamage(hero.getMaxHp() - savedHp);
+		}
+		placePlayer(savedX, savedY);
+	}
+
 	private void placePlayer(int feetX, int feetY) {
 		playerX = feetX - hitWidth / 2.0;
 		playerY = feetY - hitHeight;
 		velocityY = 0;
+		respawnX = feetX;
+		respawnY = feetY;
 		currentRoom = level.getBackground().findRoom(feetX, feetY - hitHeight / 2.0);
 		fadeTimer = fadeTime;
 		titleTimer = titleTime;
 		moveCamera();
-		spawnEnemy();
+		spawnEnemies();
 	}
 
 	private void leaveLevel(String side) {
@@ -765,13 +949,13 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 
 	private void changeLevel() {
 		String oldName = level.getBackground().getName();
+		clearEnemies();
 		for (int i = 0; i < levels.size(); i++) {
 			if (levels.get(i).getBackground().getName().equals(exitTaken.getTarget())) {
 				level = levels.get(i);
 			}
 		}
 		worldRunes.clear();
-		enemy = null;
 		BiomeExit arrival = level.getBackground().findExitTo(oldName);
 		placePlayer(arrival.getSpawnX(), arrival.getSpawnY());
 	}
@@ -780,8 +964,16 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		return getTile(row, col) != null && getTile(row - 1, col) == null && getTile(row - 2, col) == null && getTile(row - 3, col) == null;
 	}
 
+	private void spawnEnemies() {
+		int count = 2 + (int) (Math.random() * 2);
+		for (int i = 0; i < count; i++) {
+			spawnEnemy();
+		}
+		spawnTimer = 800 + (int) (Math.random() * 600);
+	}
+
 	private void spawnEnemy() {
-		if (enemy != null || currentRoom == null || level.getEnemies().isEmpty()) {
+		if (currentRoom == null || level.getEnemies().isEmpty()) {
 			return;
 		}
 
@@ -792,44 +984,70 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		int firstRow = currentRoom.getY() / 16 + 3;
 		int lastRow = (currentRoom.getY() + currentRoom.getHeight()) / 16 - 1;
 
-		int bestRow = -1;
-		int bestCol = -1;
-		double bestDiff = 0;
+		ArrayList<Integer> spotRows = new ArrayList<Integer>();
+		ArrayList<Integer> spotCols = new ArrayList<Integer>();
 		for (int row = firstRow; row <= lastRow; row++) {
 			for (int col = firstCol; col <= lastCol; col++) {
 				double x = (col + 1) * 16;
-				double diff = Math.abs(row * 16 - feetY);
-				if (canStandOn(row, col) && canStandOn(row, col + 1) && Math.abs(x - centerX) > 160) {
-					if (bestRow == -1 || diff < bestDiff) {
-						bestRow = row;
-						bestCol = col;
-						bestDiff = diff;
+				double y = row * 16;
+				boolean farAway = Math.abs(x - centerX) > 140 || Math.abs(y - feetY) > 100;
+				for (int i = 0; i < enemies.size(); i++) {
+					if (Math.abs(enemies.get(i).getX() - x) < 64 && Math.abs(enemies.get(i).getY() - y) < 48) {
+						farAway = false;
 					}
+				}
+				if (canStandOn(row, col) && canStandOn(row, col + 1) && farAway) {
+					spotRows.add(row);
+					spotCols.add(col);
 				}
 			}
 		}
-		if (bestRow == -1) {
+		if (spotRows.size() == 0) {
 			return;
 		}
 
-		enemy = level.getEnemies().peek();
-		enemy.revive();
-		enemy.setPosition((bestCol + 1) * 16, bestRow * 16);
+		int pick = (int) (Math.random() * spotRows.size());
+		Enemy e = level.getEnemies().poll();
+		e.revive();
+		e.setPosition((spotCols.get(pick) + 1) * 16, spotRows.get(pick) * 16);
+		e.setCooldown(enemyCooldownTime / 2);
 		for (int i = 0; i < enemyNames.length; i++) {
-			if (enemyNames[i].equals(enemy.getName())) {
-				enemyType = i;
+			if (enemyNames[i].equals(e.getName())) {
+				e.setType(i);
 			}
 		}
-		enemyStep = 0;
-		enemyStepTimer = 0;
-		enemyAttackTimer = 0;
-		enemyCooldown = enemyCooldownTime;
+		synchronized (enemies) {
+			enemies.add(e);
+		}
+	}
+
+	private void clearEnemies() {
+		synchronized (enemies) {
+			for (int i = 0; i < enemies.size(); i++) {
+				if (enemies.get(i).isAlive()) {
+					level.getEnemies().add(enemies.get(i));
+				}
+			}
+			enemies.clear();
+		}
+	}
+
+	private void respawn() {
+		hero.heal(hero.getMaxHp());
+		hero.restoreMana(hero.getMaxMana());
+		clearEnemies();
+		synchronized (effects) {
+			effects.clear();
+		}
+		placePlayer(respawnX, respawnY);
 	}
 
 	private void updateExploring() {
 		if (fadeOutTimer > 0) {
 			fadeOutTimer--;
-			if (fadeOutTimer == 0) {
+			if (fadeOutTimer == 0 && !hero.isAlive()) {
+				respawn();
+			} else if (fadeOutTimer == 0) {
 				changeLevel();
 			}
 			return;
@@ -844,7 +1062,18 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		circle.update();
 		updateEffects();
 
-		updateEnemy();
+		updateEnemies();
+		spawnTimer--;
+		if (spawnTimer <= 0) {
+			spawnTimer = 800 + (int) (Math.random() * 600);
+			if (enemies.size() < maxEnemies) {
+				spawnEnemy();
+			}
+		}
+		if (!hero.isAlive()) {
+			fadeOutTimer = fadeTime;
+			return;
+		}
 
 		manaTimer++;
 		if (manaTimer >= 40) {
@@ -938,7 +1167,8 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		if (room != null && room != currentRoom) {
 			currentRoom = room;
 			fadeTimer = fadeTime;
-			spawnEnemy();
+			clearEnemies();
+			spawnEnemies();
 		}
 
 		moveCamera();
@@ -1061,71 +1291,164 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		}
 	}
 
-	private void killEnemy() {
-		if (enemy != null && enemy.isAlive()) {
-			enemy.takeDamage(enemy.getHp());
+	private void updateEnemies() {
+		synchronized (enemies) {
+			for (int i = enemies.size() - 1; i >= 0; i--) {
+				Enemy e = enemies.get(i);
+				if (e.isAlive()) {
+					updateEnemy(e);
+				} else {
+					e.setAttackTimer(0);
+					e.addDeadTime();
+					if (e.getDeadTime() >= enemyFadeTime) {
+						enemies.remove(i);
+						enemiesBeaten++;
+					}
+				}
+			}
 		}
 	}
 
-	private void updateEnemy() {
-		if (enemy == null) {
+	private void updateEnemy(Enemy e) {
+		e.updateStep();
+		e.setMoving(false);
+		if (e.getCooldown() > 0) {
+			e.setCooldown(e.getCooldown() - 1);
+		}
+
+		if (e.getAttackTimer() > 0) {
+			e.setAttackTimer(e.getAttackTimer() - 1);
+			if (e.getAttackTimer() == enemyHitTime && canEnemyHit(e)) {
+				e.attack(hero);
+			}
+		} else if (e.getCooldown() == 0 && canEnemyHit(e)) {
+			e.setAttackTimer(enemyAttackTime);
+			e.setCooldown(enemyCooldownTime);
+			e.setAttackUp(!isPlayerLevelWithEnemy(e));
+		} else if (hero.isAlive()) {
+			moveEnemy(e);
+		}
+
+		if (!e.flies()) {
+			enemyFall(e);
+		}
+	}
+
+	private void moveEnemy(Enemy e) {
+		double dx = playerX + hitWidth / 2.0 - e.getX();
+		double dy = playerY + hitHeight - e.getY();
+		if (Math.abs(dx) > enemyNoticeRange || Math.abs(dy) > enemyNoticeRange) {
 			return;
 		}
 
-		if (enemy.isAlive()) {
-			enemyStepTimer++;
-			if (enemyStepTimer >= 60) {
-				enemyStepTimer = 0;
-				if (enemyStep == 0) {
-					enemyStep = 1;
-				} else {
-					enemyStep = 0;
-				}
+		if (e.flies()) {
+			double moveX = 0;
+			double moveY = 0;
+			if (dx > enemyStopDistance) {
+				moveX = enemyFlySpeed;
+			} else if (dx < -enemyStopDistance) {
+				moveX = -enemyFlySpeed;
 			}
+			if (dy > 1) {
+				moveY = enemyFlySpeed;
+			} else if (dy < -1) {
+				moveY = -enemyFlySpeed;
+			}
+			if (!enemyBlocked(e.getX() + moveX, e.getY())) {
+				e.setPosition(e.getX() + moveX, e.getY());
+			}
+			if (!enemyBlocked(e.getX(), e.getY() + moveY)) {
+				e.setPosition(e.getX(), e.getY() + moveY);
+			}
+			e.setMoving(true);
+			return;
+		}
 
-			if (enemyAttackTimer > 0) {
-				enemyAttackTimer--;
-				if (enemyAttackTimer == enemyHitTime && canEnemyHit()) {
-					enemy.attack(hero);
-				}
-			} else if (enemyCooldown > 0) {
-				enemyCooldown--;
-			} else if (canEnemyHit()) {
-				enemyAttackTimer = enemyAttackTime;
-				enemyCooldown = enemyCooldownTime;
-				enemyAttackUp = !isPlayerLevelWithEnemy();
-			}
-		} else {
-			enemyAttackTimer = 0;
-			enemy.addDeadTime();
-			if (enemy.getDeadTime() >= enemyFadeTime) {
-				level.getEnemies().poll();
-				enemy = null;
-			}
+		if (Math.abs(dx) < enemyStopDistance || e.getVelocityY() != 0) {
+			return;
+		}
+		double moveX = enemyWalkSpeed;
+		double frontX = e.getX() + enemyHitWidth / 2.0;
+		if (dx < 0) {
+			moveX = -enemyWalkSpeed;
+			frontX = e.getX() - enemyHitWidth / 2.0;
+		}
+		Platform below = getTile((int) (e.getY() / 16), (int) ((frontX + moveX) / 16));
+		if (below == null && dy < 16) {
+			return;
+		}
+		if (!enemyBlocked(e.getX() + moveX, e.getY())) {
+			e.setPosition(e.getX() + moveX, e.getY());
+			e.setMoving(true);
 		}
 	}
 
-	private boolean isPlayerLevelWithEnemy() {
-		double enemyTop = enemy.getY() - enemyHitHeight;
-		return enemy.getY() > playerY && enemyTop < playerY + hitHeight;
+	private boolean enemyBlocked(double x, double feetY) {
+		if (!currentRoom.contains(x, feetY - enemyHitHeight / 2.0)) {
+			return true;
+		}
+		int left = (int) ((x - enemyHitWidth / 2.0) / 16);
+		int right = (int) ((x + enemyHitWidth / 2.0 - 1) / 16);
+		int top = (int) ((feetY - enemyHitHeight) / 16);
+		int bottom = (int) ((feetY - 1) / 16);
+		for (int row = top; row <= bottom; row++) {
+			for (int col = left; col <= right; col++) {
+				Platform p = getTile(row, col);
+				if (p != null && p.isSolid()) {
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	private void enemyFall(Enemy e) {
+		double oldY = e.getY();
+		double speed = e.getVelocityY() + level.getBackground().getGravity();
+		if (speed > maxFallSpeed) {
+			speed = maxFallSpeed;
+		}
+		double newY = oldY + speed;
+		int row = (int) (newY / 16);
+		int left = (int) ((e.getX() - enemyHitWidth / 2.0) / 16);
+		int right = (int) ((e.getX() + enemyHitWidth / 2.0 - 1) / 16);
+		for (int col = left; col <= right; col++) {
+			Platform p = getTile(row, col);
+			if (p != null && (p.isSolid() || oldY <= p.getY())) {
+				e.setPosition(e.getX(), p.getY());
+				e.setVelocityY(0);
+				return;
+			}
+		}
+		e.setPosition(e.getX(), newY);
+		e.setVelocityY(speed);
+	}
+
+	private Rectangle getEnemyBox(Enemy e) {
+		return new Rectangle((int) (e.getX() - enemyHitWidth / 2.0), (int) (e.getY() - enemyHitHeight), enemyHitWidth, enemyHitHeight);
+	}
+
+	private boolean isPlayerLevelWithEnemy(Enemy e) {
+		double enemyTop = e.getY() - enemyHitHeight;
+		return e.getY() > playerY && enemyTop < playerY + hitHeight;
 	}
 
 	//the enemy can hit you on its left, its right and above it, but never below it
-	private boolean canEnemyHit() {
+	private boolean canEnemyHit(Enemy e) {
 		if (!hero.isAlive()) {
 			return false;
 		}
 
-		double enemyLeft = enemy.getX() - enemyHitWidth / 2.0;
-		double enemyRight = enemy.getX() + enemyHitWidth / 2.0;
-		double enemyTop = enemy.getY() - enemyHitHeight;
-		double enemyCenterY = enemy.getY() - enemyHitHeight / 2.0;
+		double enemyLeft = e.getX() - enemyHitWidth / 2.0;
+		double enemyRight = e.getX() + enemyHitWidth / 2.0;
+		double enemyTop = e.getY() - enemyHitHeight;
+		double enemyCenterY = e.getY() - enemyHitHeight / 2.0;
 		double playerCenterY = playerY + hitHeight / 2.0;
-		double reach = enemy.getReach();
+		double reach = e.getReach();
 
 		boolean sameColumn = enemyRight > playerX && enemyLeft < playerX + hitWidth;
 
-		if (isPlayerLevelWithEnemy()) {
+		if (isPlayerLevelWithEnemy(e)) {
 			double gapX = 0;
 			if (playerX + hitWidth < enemyLeft) {
 				gapX = enemyLeft - (playerX + hitWidth);
@@ -1227,11 +1550,17 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		}
 
 		int aim = getAim();
-		double gap = getEnemyGap(aim);
 		Enemy target = null;
+		double gap = -1;
+		for (int i = 0; i < enemies.size(); i++) {
+			double enemyGap = getEnemyGap(enemies.get(i), aim);
+			if (enemyGap >= 0 && (target == null || enemyGap < gap)) {
+				target = enemies.get(i);
+				gap = enemyGap;
+			}
+		}
 		int distance = 999;
-		if (gap >= 0) {
-			target = enemy;
+		if (target != null) {
 			distance = (int) Math.ceil(gap / spellTile);
 			if (distance < 1) {
 				distance = 1;
@@ -1240,28 +1569,51 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 
 		boolean enoughMana = hero.getMana() >= book.getManaCost(chain.size());
 		Spell spell = book.findSpell(chain);
+		SpellEffect effect = null;
+		if (spell != null) {
+			effect = makeEffect(spell, aim, gap);
+		}
+
+		if (spell instanceof MeleeSpell) {
+			target = null;
+			distance = 999;
+			Rectangle area = getEffectArea(effect);
+			for (int i = 0; i < enemies.size(); i++) {
+				Enemy e = enemies.get(i);
+				if (target == null && e.isAlive() && area.intersects(getEnemyBox(e))) {
+					target = e;
+					distance = 1;
+				}
+			}
+		}
+
 		hero.castSpell(chain, book, target, distance);
 
-		if (enoughMana && spell != null) {
-			startEffect(spell, aim, gap);
+		if (enoughMana && effect != null) {
+			addEffect(effect);
 		}
+	}
+
+	private Rectangle getEffectArea(SpellEffect effect) {
+		Rectangle art = spellArea[effect.getDirection()][effect.getRow()];
+		return new Rectangle(effect.getEndX() + art.x, effect.getEndY() + art.y, art.width, art.height);
 	}
 
 	//how many pixels away the enemy is in the aim direction, measured from the middle of the player
 	//returns -1 if the enemy is dead or isn't in that direction
-	private double getEnemyGap(int aim) {
-		if (enemy == null || !enemy.isAlive()) {
+	private double getEnemyGap(Enemy e, int aim) {
+		if (!e.isAlive()) {
 			return -1;
 		}
 
 		double playerCenterX = playerX + hitWidth / 2.0;
 		double playerCenterY = playerY + hitHeight / 2.0;
-		double enemyLeft = enemy.getX() - enemyHitWidth / 2.0;
-		double enemyRight = enemy.getX() + enemyHitWidth / 2.0;
-		double enemyTop = enemy.getY() - enemyHitHeight;
-		double enemyBottom = enemy.getY();
-		double enemyCenterX = enemy.getX();
-		double enemyCenterY = enemy.getY() - enemyHitHeight / 2.0;
+		double enemyLeft = e.getX() - enemyHitWidth / 2.0;
+		double enemyRight = e.getX() + enemyHitWidth / 2.0;
+		double enemyTop = e.getY() - enemyHitHeight;
+		double enemyBottom = e.getY();
+		double enemyCenterX = e.getX();
+		double enemyCenterY = e.getY() - enemyHitHeight / 2.0;
 
 		boolean sameHeight = enemyBottom > playerY && enemyTop < playerY + hitHeight;
 		boolean sameColumn = enemyRight > playerX && enemyLeft < playerX + hitWidth;
@@ -1286,7 +1638,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 	}
 
 	//gap is how far away the enemy is in the aim direction (-1 if there is no enemy there)
-	private void startEffect(Spell spell, int aim, double gap) {
+	private SpellEffect makeEffect(Spell spell, int aim, double gap) {
 		int row = book.getSpellIndex(spell);
 		double playerCenterX = playerX + hitWidth / 2.0;
 		double feetY = playerY + hitHeight;
@@ -1307,8 +1659,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		}
 
 		if (spell instanceof HealingSpell) {
-			addEffect(new SpellEffect(row, aimRight, playerCenterX - half, feetY - spellPicture, 0, 0, 0));
-			return;
+			return new SpellEffect(row, aimRight, playerCenterX - half, feetY - spellPicture, 0, 0, 0);
 		}
 
 		double tiles = 1;
@@ -1348,7 +1699,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 
 			double speed = spellTile / 12.0;
 			int travelTime = (int) (travelDistance / speed);
-			addEffect(new SpellEffect(row, aim, startX - half, startY - half, dirX * speed, dirY * speed, travelTime));
+			return new SpellEffect(row, aim, startX - half, startY - half, dirX * speed, dirY * speed, travelTime);
 		} else {
 			double distance = tiles * spellTile;
 			if (gap >= 0 && spell instanceof RangedSpell && gap < distance) {
@@ -1375,7 +1726,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 			if (centerY > cameraY + viewHeight - half) {
 				centerY = cameraY + viewHeight - half;
 			}
-			addEffect(new SpellEffect(row, aim, centerX - half, centerY - half, 0, 0, 0));
+			return new SpellEffect(row, aim, centerX - half, centerY - half, 0, 0, 0);
 		}
 	}
 
@@ -1421,31 +1772,35 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		}
 	}
 
-	private void drawEnemy(Graphics2D g2d, double zoom) {
-		if (enemy == null) {
-			return;
+	private void drawEnemies(Graphics2D g2d, double zoom) {
+		synchronized (enemies) {
+			for (int i = 0; i < enemies.size(); i++) {
+				drawEnemy(g2d, zoom, enemies.get(i));
+			}
 		}
+	}
 
+	private void drawEnemy(Graphics2D g2d, double zoom, Enemy enemy) {
 		int spriteSize = (int) Math.round(characterFrameSize * zoom / imageScale);
 		int screenX = (int) Math.round((enemy.getX() - cameraX) * zoom);
 		int feetY = (int) Math.round((enemy.getY() - cameraY) * zoom);
 
-		int column = enemyLeftColumn + enemyStep;
+		int column = enemyLeftColumn + enemy.getStep();
 		if (playerX + hitWidth / 2.0 > enemy.getX()) {
-			column = enemyRightColumn + enemyStep;
+			column = enemyRightColumn + enemy.getStep();
 		}
-		if (enemy.isAlive() && enemyAttackTimer > 0) {
+		if (enemy.isAlive() && enemy.getAttackTimer() > 0) {
 			int swing = 0;
-			if (enemyAttackTimer <= enemyHitTime) {
+			if (enemy.getAttackTimer() <= enemyHitTime) {
 				swing = 1;
 			}
-			if (enemyAttackTimer <= enemyRecoverTime) {
+			if (enemy.getAttackTimer() <= enemyRecoverTime) {
 				swing = 2;
 			}
 			boolean playerOnRight = playerX + hitWidth / 2.0 > enemy.getX();
-			if (enemyAttackUp && playerOnRight) {
+			if (enemy.isAttackUp() && playerOnRight) {
 				column = enemyUpRightColumn + swing;
-			} else if (enemyAttackUp) {
+			} else if (enemy.isAttackUp()) {
 				column = enemyUpLeftColumn + swing;
 			} else if (swing == 2 && playerOnRight) {
 				column = enemyRecoverRightColumn;
@@ -1469,7 +1824,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 			feetY = feetY + (int) Math.round(dead * zoom / 8);
 		}
 
-		BufferedImage picture = enemyFrames[enemyType][column];
+		BufferedImage picture = enemyFrames[enemy.getType()][column];
 		if (picture != null) {
 			g2d.drawImage(picture, screenX - spriteSize / 2, feetY - spriteSize, spriteSize, spriteSize, null);
 		}
@@ -1478,9 +1833,9 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		if (enemy.isAlive()) {
 			g2d.setFont(new Font("Arial", Font.BOLD, getHeight() / 50));
 			g2d.setColor(new Color(0, 0, 0, 140));
-			drawCentered(g2d, enemyNames[enemyType], screenX + 2, feetY - spriteSize + 2);
+			drawCentered(g2d, enemyNames[enemy.getType()], screenX + 2, feetY - spriteSize + 2);
 			g2d.setColor(new Color(245, 238, 215));
-			drawCentered(g2d, enemyNames[enemyType], screenX, feetY - spriteSize);
+			drawCentered(g2d, enemyNames[enemy.getType()], screenX, feetY - spriteSize);
 
 			if (enemy.getHp() < enemy.getMaxHp()) {
 				int barWidth = spriteSize / 2;
@@ -1506,6 +1861,8 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		g2d.setFont(new Font("Arial", Font.BOLD, barHeight * 3 / 4));
 		drawBar(g2d, x, y, barWidth, barHeight, hero.getHp(), hero.getMaxHp(), new Color(190, 60, 50), "HP");
 		drawBar(g2d, x, y + barHeight * 3 / 2, barWidth, barHeight, hero.getMana(), hero.getMaxMana(), new Color(70, 120, 220), "Mana");
+		g2d.setColor(Color.WHITE);
+		g2d.drawString("Enemies beaten: " + enemiesBeaten, x, y + barHeight * 4);
 
 		ArrayList<Rune> ring = hero.getRuneRing();
 		int icon = h / 18;
@@ -1586,7 +1943,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		level.getBackground().draw(g2d, cameraX, cameraY, zoom, w, h);
 
 		drawWorldRunes(g2d, zoom);
-		drawEnemy(g2d, zoom);
+		drawEnemies(g2d, zoom);
 
 		int dir = facing;
 		if (!onGround) {
@@ -1780,6 +2137,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 	  @Override
 	  public void keyPressed(KeyEvent e) {
 		if (e.getKeyCode() == KeyEvent.VK_ESCAPE) {
+			writeToFile();
 			System.exit(0);
 		}
 

@@ -5,6 +5,11 @@ public class CinderGnat extends Enemy {
 	}
 
 	@Override
+	public boolean flies() {
+		return true;
+	}
+
+	@Override
 	public String getName() {
 		return "Cinder Gnat";
 	}

@@ -12,9 +12,11 @@ public class Swamp extends Level {
 
 	public static Queue<Enemy> setEs() {
 		Queue<Enemy> enemies = new LinkedList<Enemy>();
-		enemies.add(new BogLeech());
-		enemies.add(new SwampLurker());
-		enemies.add(new MireWraith());
+		for (int i = 0; i < 5; i++) {
+			enemies.add(new BogLeech());
+			enemies.add(new SwampLurker());
+			enemies.add(new MireWraith());
+		}
 		return enemies;
 	}
 

@@ -12,9 +12,11 @@ public class Canopy extends Level {
 
 	public static Queue<Enemy> setEs() {
 		Queue<Enemy> enemies = new LinkedList<Enemy>();
-		enemies.add(new ThornBeetle());
-		enemies.add(new VineSnapper());
-		enemies.add(new DuskMoth());
+		for (int i = 0; i < 5; i++) {
+			enemies.add(new ThornBeetle());
+			enemies.add(new VineSnapper());
+			enemies.add(new DuskMoth());
+		}
 		return enemies;
 	}
 

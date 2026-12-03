@@ -9,6 +9,11 @@ public class MireWraith extends Enemy {
 	}
 
 	@Override
+	public boolean flies() {
+		return true;
+	}
+
+	@Override
 	public String getName() {
 		return "Mire Wraith";
 	}
