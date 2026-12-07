@@ -1,5 +1,6 @@
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.Queue;
 import java.util.Scanner;
@@ -7,7 +8,7 @@ import java.util.Scanner;
 public class SunkenCaverns extends Level {
 
 	public SunkenCaverns() {
-		super(setEs(), new SunkenCavernsBackground(), setPlats());
+		super(setEs(), new SunkenCavernsBackground(), setPlats(), setRunes());
 	}
 
 	public static Queue<Enemy> setEs() {
@@ -18,6 +19,14 @@ public class SunkenCaverns extends Level {
 			enemies.add(new BonewaterCrab());
 		}
 		return enemies;
+	}
+
+	public static ArrayList<Rune> setRunes() {
+		ArrayList<Rune> runes = new ArrayList<Rune>();
+		Rune ice = new Rune("Ice Rune", "Ice", 9);
+		ice.setPosition(4996, 1336);
+		runes.add(ice);
+		return runes;
 	}
 
 	public static Platform[][] setPlats() {

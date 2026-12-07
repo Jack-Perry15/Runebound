@@ -1,5 +1,6 @@
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.Queue;
 import java.util.Scanner;
@@ -7,7 +8,7 @@ import java.util.Scanner;
 public class EmberMarsh extends Level {
 
 	public EmberMarsh() {
-		super(setEs(), new EmberMarshBackground(), setPlats());
+		super(setEs(), new EmberMarshBackground(), setPlats(), setRunes());
 	}
 
 	public static Queue<Enemy> setEs() {
@@ -18,6 +19,14 @@ public class EmberMarsh extends Level {
 			enemies.add(new CharredStalker());
 		}
 		return enemies;
+	}
+
+	public static ArrayList<Rune> setRunes() {
+		ArrayList<Rune> runes = new ArrayList<Rune>();
+		Rune lightning = new Rune("Lightning Rune", "Lightning", 8);
+		lightning.setPosition(6084, 1368);
+		runes.add(lightning);
+		return runes;
 	}
 
 	public static Platform[][] setPlats() {

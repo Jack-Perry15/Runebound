@@ -1,5 +1,6 @@
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.Queue;
 import java.util.Scanner;
@@ -7,7 +8,7 @@ import java.util.Scanner;
 public class Canopy extends Level {
 
 	public Canopy() {
-		super(setEs(), new CanopyBackground(), setPlats());
+		super(setEs(), new CanopyBackground(), setPlats(), setRunes());
 	}
 
 	public static Queue<Enemy> setEs() {
@@ -18,6 +19,14 @@ public class Canopy extends Level {
 			enemies.add(new DuskMoth());
 		}
 		return enemies;
+	}
+
+	public static ArrayList<Rune> setRunes() {
+		ArrayList<Rune> runes = new ArrayList<Rune>();
+		Rune shadow = new Rune("Shadow Rune", "Shadow", 11);
+		shadow.setPosition(100, 824);
+		runes.add(shadow);
+		return runes;
 	}
 
 	public static Platform[][] setPlats() {

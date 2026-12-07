@@ -122,12 +122,12 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 	private static final int worldRuneSize = 24;
 	private static final int maxChain = 3;
 	private Character hero;
-	private ArrayList<Rune> worldRunes = new ArrayList<Rune>();
 	private ArrayList<Rune> chain = new ArrayList<Rune>();
 	private ArrayList<SpellEffect> effects = new ArrayList<SpellEffect>();
 	private RuneCircle circle = new RuneCircle();
 	private boolean faceRight = true;
 	private int manaTimer = 0;
+	private boolean showEndMessage = false;
 
 	private static final int enemyCount = 12;
 	private static final int enemyColumns = 25;
@@ -770,11 +770,7 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		Background bg = level.getBackground();
 		fadeOutTimer = 0;
 
-		worldRunes.clear();
-		addWorldRune("Lightning Rune", "Lightning", 8, bg.getStartX() - 100, bg.getStartY());
-		addWorldRune("Ice Rune", "Ice", 9, bg.getStartX() - 75, bg.getStartY());
-		addWorldRune("Venom Rune", "Venom", 10, bg.getStartX() - 50, bg.getStartY());
-		addWorldRune("Shadow Rune", "Shadow", 11, bg.getStartX() - 25, bg.getStartY());
+		showEndMessage = false;
 
 		if (hasSave) {
 			loadSave();
@@ -909,16 +905,13 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 			}
 		}
 
-		for (int i = 0; i < savedRunes.size(); i++) {
-			for (int j = worldRunes.size() - 1; j >= 0; j--) {
-				if (worldRunes.get(j).getName().equals(savedRunes.get(i))) {
-					hero.addRune(worldRunes.get(j));
-					worldRunes.remove(j);
+		for (int i = 0; i < levels.size(); i++) {
+			ArrayList<Rune> runes = levels.get(i).getRunes();
+			for (int j = 0; j < runes.size(); j++) {
+				if (savedRunes.contains(runes.get(j).getName())) {
+					hero.addRune(runes.get(j));
 				}
 			}
-		}
-		if (level != levels.get(0)) {
-			worldRunes.clear();
 		}
 
 		if (savedHp < hero.getMaxHp()) {
@@ -955,7 +948,6 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 				level = levels.get(i);
 			}
 		}
-		worldRunes.clear();
 		BiomeExit arrival = level.getBackground().findExitTo(oldName);
 		placePlayer(arrival.getSpawnX(), arrival.getSpawnY());
 	}
@@ -1043,6 +1035,9 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 	}
 
 	private void updateExploring() {
+		if (showEndMessage) {
+			return;
+		}
 		if (fadeOutTimer > 0) {
 			fadeOutTimer--;
 			if (fadeOutTimer == 0 && !hero.isAlive()) {
@@ -1478,12 +1473,6 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		}
 	}
 
-	private void addWorldRune(String name, String element, int spriteRow, int centerX, int platformTop) {
-		Rune rune = new Rune(name, element, spriteRow);
-		rune.setPosition(centerX - worldRuneSize / 2, platformTop - worldRuneSize);
-		worldRunes.add(rune);
-	}
-
 	private int getAim() {
 		if (upHeld) {
 			return aimUp;
@@ -1498,13 +1487,16 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 
 	private Rune getNearbyRune() {
 		double centerX = playerX + hitWidth / 2.0;
-		for (int i = 0; i < worldRunes.size(); i++) {
-			Rune r = worldRunes.get(i);
-			double runeCenterX = r.getX() + worldRuneSize / 2.0;
-			boolean closeSideways = Math.abs(runeCenterX - centerX) < 24;
-			boolean closeUpDown = r.getY() + worldRuneSize > playerY && r.getY() < playerY + hitHeight;
-			if (closeSideways && closeUpDown) {
-				return r;
+		ArrayList<Rune> runes = level.getRunes();
+		for (int i = 0; i < runes.size(); i++) {
+			Rune r = runes.get(i);
+			if (!hero.hasRune(r.getName())) {
+				double runeCenterX = r.getX() + worldRuneSize / 2.0;
+				boolean closeSideways = Math.abs(runeCenterX - centerX) < 24;
+				boolean closeUpDown = r.getY() + worldRuneSize > playerY && r.getY() < playerY + hitHeight;
+				if (closeSideways && closeUpDown) {
+					return r;
+				}
 			}
 		}
 		return null;
@@ -1516,8 +1508,22 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 			return;
 		}
 		if (hero.addRune(r)) {
-			worldRunes.remove(r);
+			if (foundAllRunes()) {
+				showEndMessage = true;
+			}
 		}
+	}
+
+	private boolean foundAllRunes() {
+		for (int i = 0; i < levels.size(); i++) {
+			ArrayList<Rune> runes = levels.get(i).getRunes();
+			for (int j = 0; j < runes.size(); j++) {
+				if (!hero.hasRune(runes.get(j).getName())) {
+					return false;
+				}
+			}
+		}
+		return true;
 	}
 
 	private void pickFromCircle(int number) {
@@ -1759,15 +1765,18 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 	private void drawWorldRunes(Graphics2D g2d, double zoom) {
 		Rune nearby = getNearbyRune();
 		int size = (int) Math.round(worldRuneSize * zoom);
-		for (int i = 0; i < worldRunes.size(); i++) {
-			Rune r = worldRunes.get(i);
-			int sx = (int) Math.round((r.getX() - cameraX) * zoom);
-			int sy = (int) Math.round((r.getY() - cameraY) * zoom);
-			g2d.drawImage(runeFrames[r.getSpriteRow()][runeFrame], sx, sy, size, size, null);
-			if (r == nearby) {
-				g2d.setColor(new Color(245, 238, 215));
-				g2d.setFont(new Font("Arial", Font.BOLD, size / 2));
-				drawCentered(g2d, "E", sx + size / 2, sy - size / 4);
+		ArrayList<Rune> runes = level.getRunes();
+		for (int i = 0; i < runes.size(); i++) {
+			Rune r = runes.get(i);
+			if (!hero.hasRune(r.getName())) {
+				int sx = (int) Math.round((r.getX() - cameraX) * zoom);
+				int sy = (int) Math.round((r.getY() - cameraY) * zoom);
+				g2d.drawImage(runeFrames[r.getSpriteRow()][runeFrame], sx, sy, size, size, null);
+				if (r == nearby) {
+					g2d.setColor(new Color(245, 238, 215));
+					g2d.setFont(new Font("Arial", Font.BOLD, size / 2));
+					drawCentered(g2d, "E", sx + size / 2, sy - size / 4);
+				}
 			}
 		}
 	}
@@ -2027,10 +2036,49 @@ public class Game extends JPanel  implements Runnable, KeyListener, MouseWheelLi
 		g2d.setColor(new Color(245, 238, 215, 170));
 		g2d.setFont(new Font("Arial", Font.PLAIN, h / 55));
 		drawCentered(g2d, "A/D walk     SPACE jump     C rune circle (then 1-9 to pick, C to cast)     E pick up rune     hold W or S to aim     Q character select", w / 2, h - h / 40);
+
+		if (showEndMessage) {
+			drawEndMessage(g2d);
+		}
+	}
+
+	private void drawEndMessage(Graphics2D g2d) {
+		int w = getWidth();
+		int h = getHeight();
+		int boxWidth = w / 2;
+		int boxHeight = h / 3;
+		int boxX = w / 2 - boxWidth / 2;
+		int boxY = h / 2 - boxHeight / 2;
+
+		g2d.setColor(new Color(0, 0, 0, 120));
+		g2d.fillRect(0, 0, w, h);
+		g2d.setColor(new Color(25, 22, 30, 235));
+		g2d.fillRect(boxX, boxY, boxWidth, boxHeight);
+		g2d.setColor(new Color(245, 238, 215));
+		g2d.drawRect(boxX, boxY, boxWidth, boxHeight);
+
+		g2d.setFont(new Font("Serif", Font.BOLD, h / 18));
+		drawCentered(g2d, "You found every rune!", w / 2, boxY + boxHeight / 4);
+		g2d.setFont(new Font("Arial", Font.PLAIN, h / 40));
+		drawCentered(g2d, "There's nothing left to explore for now,", w / 2, boxY + boxHeight / 2 - h / 60);
+		drawCentered(g2d, "but you can keep trying new rune combos.", w / 2, boxY + boxHeight / 2 + h / 60);
+		g2d.setFont(new Font("Arial", Font.BOLD, h / 36));
+		drawCentered(g2d, "Press Q to go back to the main menu", w / 2, boxY + boxHeight * 3 / 4);
+		drawCentered(g2d, "Press any other key to keep playing", w / 2, boxY + boxHeight * 3 / 4 + h / 25);
 	}
 
 	  private void handleExploreInput(KeyEvent e) {
 	  	int key = e.getKeyCode();
+
+	  	if (showEndMessage) {
+	  		showEndMessage = false;
+	  		if (key == KeyEvent.VK_Q) {
+	  			circle.close();
+	  			chain.clear();
+	  			currentScreen = charSelectScreen;
+	  		}
+	  		return;
+	  	}
 
 	  	if (key == KeyEvent.VK_LEFT || key == KeyEvent.VK_A) {
 	  		leftHeld = true;

@@ -1,5 +1,6 @@
 import java.io.File;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedList;
 import java.util.Queue;
 import java.util.Scanner;
@@ -7,7 +8,7 @@ import java.util.Scanner;
 public class Swamp extends Level {
 
 	public Swamp() {
-		super(setEs(), new SwampBackground(), setPlats());
+		super(setEs(), new SwampBackground(), setPlats(), setRunes());
 	}
 
 	public static Queue<Enemy> setEs() {
@@ -18,6 +19,14 @@ public class Swamp extends Level {
 			enemies.add(new MireWraith());
 		}
 		return enemies;
+	}
+
+	public static ArrayList<Rune> setRunes() {
+		ArrayList<Rune> runes = new ArrayList<Rune>();
+		Rune venom = new Rune("Venom Rune", "Venom", 10);
+		venom.setPosition(1108, 216);
+		runes.add(venom);
+		return runes;
 	}
 
 	public static Platform[][] setPlats() {
