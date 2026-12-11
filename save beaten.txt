@@ -1,0 +1,13 @@
+0
+swamp
+1120
+240
+140
+0
+15
+15
+15
+15
+Lightning Rune
+Ice Rune
+Shadow Rune
